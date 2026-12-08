@@ -51,6 +51,7 @@ export default function Dashboard() {
   const breakdown = useMemo(() => {
     const cols = [
       { label: 'Salário', value: summary.incomeCents },
+      ...(summary.extraIncomeCents > 0 ? [{ label: 'Extras', value: summary.extraIncomeCents }] : []),
       { label: 'Gastos', value: summary.spentCents },
       ...(isCurrent ? [{ label: 'Fixos a pagar', value: summary.pendingFixedCents }] : []),
     ];
@@ -303,8 +304,9 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
-  breakdown: { flexDirection: 'row', gap: spacing.sm },
-  breakdownCol: { flex: 1, gap: spacing.xs },
+  // Quebra linha quando há muitas colunas (saldo anterior + salário + extras + gastos + fixos).
+  breakdown: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.md, columnGap: spacing.sm },
+  breakdownCol: { flexBasis: '30%', flexGrow: 1, gap: spacing.xs },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
   rowLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
   rowCard: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },

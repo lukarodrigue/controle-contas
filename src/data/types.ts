@@ -62,6 +62,15 @@ export interface Transaction {
   recurringCycleSeq?: number;
 }
 
+/** Entrada além do salário (ex.: serviço extra). Soma no livre do ciclo em que caiu. */
+export interface Income {
+  id: string;
+  description: string;
+  amountCents: number;
+  date: ISODate;
+  cycleSeq: number;
+}
+
 export interface Recurring {
   id: string;
   description: string;

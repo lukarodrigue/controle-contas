@@ -142,6 +142,28 @@ describe('Dados de exemplo — dashboard (Especificação, seção Dados de exem
   });
 });
 
+describe('Entradas extras (renda além do salário)', () => {
+  const extras = [
+    { id: 'i1', description: 'Serviço extra', amountCents: 30000, date: '2026-12-08', cycleSeq: 2 },
+    { id: 'i0', description: 'Ciclo anterior', amountCents: 99900, date: '2026-11-20', cycleSeq: 1 },
+  ];
+
+  it('somam no livre do ciclo em que caíram (e só nele)', () => {
+    const s = summarizeCycle(current, mock.transactions, mock.recurring, mock.TODAY, extras);
+    expect(s.extraIncomeCents).toBe(30000);
+    expect(s.freeCents).toBe(110000); // 800,00 + 300,00
+  });
+
+  it('aumentam a base do 50/30/20', () => {
+    const rows = classBreakdown(current, mock.transactions, mock.recurring, mock.categories, mock.targets, extras);
+    expect(rows.map((r) => r.targetCents)).toEqual([115000, 69000, 46000]); // 2.300,00 de base
+  });
+
+  it('sem entradas, nada muda', () => {
+    expect(summarizeCycle(current, mock.transactions, mock.recurring, mock.TODAY).freeCents).toBe(80000);
+  });
+});
+
 describe('Regras 8 a 10 — status e cortes (exemplos do Documento de Referência)', () => {
   it('status das classes', () => {
     expect(classStatus('essential', 89, 100)).toBe('dentro');

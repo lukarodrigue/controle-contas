@@ -3,6 +3,7 @@ import type {
   BudgetClass,
   Category,
   Cycle,
+  Income,
   PaymentMethod,
   Recurring,
   Targets,
@@ -41,8 +42,15 @@ export function pendingRecurring(recurring: Recurring[], transactions: Transacti
   );
 }
 
+/** Entradas extras de um ciclo (mais recentes primeiro). */
+export function incomesInCycle(incomes: Income[], cycleSeq: number): Income[] {
+  return incomes.filter((i) => i.cycleSeq === cycleSeq).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
 export interface CycleSummary {
   incomeCents: number;
+  /** Entradas além do salário no ciclo. */
+  extraIncomeCents: number;
   openingCents: number;
   spentCents: number;
   pendingFixedCents: number;
@@ -60,13 +68,15 @@ export function summarizeCycle(
   transactions: Transaction[],
   recurring: Recurring[],
   today: ISODate,
+  incomes: Income[] = [],
 ): CycleSummary {
   const charges = chargesInCycle(transactions, cycle.seq);
+  const extraIncomeCents = incomesInCycle(incomes, cycle.seq).reduce((s, i) => s + i.amountCents, 0);
   const spentCents = cycle.archivedSpentCents ?? charges.reduce((s, c) => s + c.amountCents, 0);
   const pendingFixedCents = cycle.closing
     ? 0
     : pendingRecurring(recurring, transactions, cycle.seq).reduce((s, r) => s + r.amountCents, 0);
-  const freeCents = cycle.openingCents + cycle.incomeCents - spentCents - pendingFixedCents;
+  const freeCents = cycle.openingCents + cycle.incomeCents + extraIncomeCents - spentCents - pendingFixedCents;
   const cycleDays = daysBetween(cycle.start, cycle.end) + 1;
   const dayOfCycle = Math.min(cycleDays, Math.max(1, daysBetween(cycle.start, today) + 1));
   const daysRemaining = Math.max(1, daysBetween(today, cycle.end) + 1);
@@ -75,6 +85,7 @@ export function summarizeCycle(
   const nextDueDate = pendingInvoices.map((c) => c.dueDate as ISODate).sort()[0] ?? null;
   return {
     incomeCents: cycle.incomeCents,
+    extraIncomeCents,
     openingCents: cycle.openingCents,
     spentCents,
     pendingFixedCents,
@@ -123,7 +134,10 @@ export function classBreakdown(
   recurring: Recurring[],
   categories: Category[],
   targets: Targets,
+  incomes: Income[] = [],
 ): ClassRow[] {
+  // Base do 50/30/20 = salário + entradas extras do ciclo (o saldo inicial não entra).
+  const base = cycle.incomeCents + incomesInCycle(incomes, cycle.seq).reduce((s, i) => s + i.amountCents, 0);
   const classOf = new Map(categories.map((c) => [c.id, c.budgetClass]));
   const realized: Record<BudgetClass, number> = { essential: 0, non_essential: 0, savings: 0 };
   for (const row of chargesInCycle(transactions, cycle.seq)) {
@@ -142,7 +156,7 @@ export function classBreakdown(
     savings: targets.savings,
   };
   return (['essential', 'non_essential', 'savings'] as BudgetClass[]).map((cls) => {
-    const targetCents = Math.round((cycle.incomeCents * pcts[cls]) / 100);
+    const targetCents = Math.round((base * pcts[cls]) / 100);
     const pct = targetCents > 0 ? Math.round((realized[cls] / targetCents) * 100) : 0;
     return {
       budgetClass: cls,

@@ -3,7 +3,7 @@ import { AppState as RNAppState } from 'react-native';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import type { ISODate } from '@/lib/format';
 import * as api from './api';
-import type { Category, Cycle, PaymentMethod, PaydayRule, Recurring, Targets, Transaction } from './types';
+import type { Category, Cycle, Income, PaymentMethod, PaydayRule, Recurring, Targets, Transaction } from './types';
 
 /**
  * Estado do app vindo do Supabase.
@@ -27,6 +27,7 @@ export interface AppState {
   paymentMethods: PaymentMethod[];
   transactions: Transaction[];
   recurring: Recurring[];
+  incomes: Income[];
   /** Forma usada no último lançamento (vem selecionada no lançamento rápido). */
   lastPaymentMethodId: string;
 }
@@ -52,6 +53,7 @@ const emptyState = (status: Status): AppState => ({
   paymentMethods: [],
   transactions: [],
   recurring: [],
+  incomes: [],
   lastPaymentMethodId: '',
 });
 
@@ -144,6 +146,9 @@ function useAppStore() {
           if (!input.recurringId) setState((s) => ({ ...s, lastPaymentMethodId: input.paymentMethodId }));
         }),
       deleteTransaction: (id: string) => write(() => api.deleteTransaction(id)),
+      addIncome: (p: { description: string; amountCents: number; date: ISODate; saveToReserve: boolean }) =>
+        write((s) => api.createIncome(p, { categories: s.categories, methods: s.paymentMethods })),
+      deleteIncome: (id: string) => write(() => api.deleteIncome(id)),
       closeCycle: (p: { incomeCents: number; startDate: ISODate; toReserveCents: number; toInvestCents: number }) =>
         write((s) => api.closeCycle(p, { rule: s.paydayRule, categories: s.categories, methods: s.paymentMethods })),
       setTargets: (targets: Targets) => write(() => api.updateTargets(targets)),

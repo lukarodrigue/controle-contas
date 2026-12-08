@@ -5,7 +5,7 @@ import { Sheet } from '@/components/Sheet';
 import { Text } from '@/components/Text';
 import { Button } from '@/components/Button';
 import { Chip, ChipGroup } from '@/components/Chip';
-import { DateField, MoneyInput, Stepper, TextField } from '@/components/Fields';
+import { DateField, MoneyInput, Segmented, Stepper, TextField } from '@/components/Fields';
 import { useToast } from '@/components/Toast';
 import { errorMessage, useStore } from '@/data/store';
 import { useCycleData } from '@/data/selectors';
@@ -31,6 +31,10 @@ export default function NovoGasto() {
   const [recentKey, setRecentKey] = useState<string | null>(null);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Gasto ou entrada (renda além do salário, ex.: serviço extra).
+  const [kind, setKind] = useState<'gasto' | 'entrada'>('gasto');
+  const [saveToReserve, setSaveToReserve] = useState(false);
+  const isExpense = kind === 'gasto';
 
   const methods = state.paymentMethods.filter((m) => !m.archived);
   const method = methods.find((m) => m.id === methodId);
@@ -55,9 +59,7 @@ export default function NovoGasto() {
   const categories = useMemo(() => {
     const uses = new Map<string, number>();
     for (const t of state.transactions) uses.set(t.categoryId, (uses.get(t.categoryId) ?? 0) + 1);
-    return state.categories
-      .filter((c) => !c.archived)
-      .sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0));
+    return state.categories.filter((c) => !c.archived).sort((a, b) => (uses.get(b.id) ?? 0) - (uses.get(a.id) ?? 0));
   }, [state.categories, state.transactions]);
   const shownCategories = showAllCategories ? categories : categories.slice(0, VISIBLE_CATEGORIES);
   // Garante que a categoria escolhida por um recente apareça mesmo fora das primeiras.
@@ -115,23 +117,58 @@ export default function NovoGasto() {
     }
   };
 
+  const saveIncome = async () => {
+    if (amount === 0) return;
+    setSaving(true);
+    try {
+      await actions.addIncome({ description: description.trim(), amountCents: amount, date, saveToReserve });
+      const inCurrent = cycleSeqForDate(state.cycles, date) === current.seq;
+      toast(
+        saveToReserve
+          ? `${formatMoney(amount)} guardado na Reserva`
+          : `${formatMoney(amount)} recebido · livre ${formatMoney(summary.freeCents + (inCurrent ? amount : 0))}`,
+      );
+      close();
+    } catch (e) {
+      setSaving(false);
+      toast(errorMessage(e, 'Não deu para salvar. Sua entrada continua aqui.'));
+    }
+  };
+
   return (
     <Sheet
       visible={visible}
       onClose={requestClose}
-      title="Novo gasto"
+      title={isExpense ? 'Novo gasto' : 'Nova entrada'}
       heightRatio={0.92}
       footer={
         <Button
-          label={`Salvar ${formatMoney(amount)}`}
-          disabled={amount === 0 || !categoryId}
+          label={isExpense ? `Salvar ${formatMoney(amount)}` : `Salvar entrada ${formatMoney(amount)}`}
+          disabled={amount === 0 || (isExpense && !categoryId)}
           loading={saving}
-          onPress={save}
+          onPress={isExpense ? save : saveIncome}
         />
       }
     >
-      {recents.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recents} keyboardShouldPersistTaps="handled">
+      <Segmented
+        options={[
+          { value: 'gasto', label: 'Gasto' },
+          { value: 'entrada', label: 'Entrada' },
+        ]}
+        value={kind}
+        onChange={(k) => {
+          setKind(k);
+          setRecentKey(null);
+        }}
+      />
+
+      {isExpense && recents.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.recents}
+          keyboardShouldPersistTaps="handled"
+        >
           {recents.map((r) => {
             const selected = recentKey === r.key;
             return (
@@ -154,65 +191,79 @@ export default function NovoGasto() {
         </ScrollView>
       ) : null}
 
-      <MoneyInput value={amount} onChange={setAmount} autoFocus accessibilityLabel="Valor do gasto" />
-
-      <ChipGroup
-        scroll
-        options={methods.map((m) => ({ value: m.id, label: m.name }))}
-        value={methodId}
-        onChange={(v) => {
-          setMethodId(v);
-          setRecentKey(null);
-        }}
+      <MoneyInput
+        value={amount}
+        onChange={setAmount}
+        autoFocus
+        accessibilityLabel={isExpense ? 'Valor do gasto' : 'Valor da entrada'}
       />
 
-      {isCredit ? (
-        <View style={styles.installments}>
-          <View style={styles.between}>
-            <Text variant="caption" color="textSecondary">
-              Parcelas
-            </Text>
-            <Stepper
-              value={installments}
-              onChange={setInstallments}
-              min={1}
-              max={48}
-              label={`${installments}x`}
-              decreaseLabel="Diminuir parcelas"
-              increaseLabel="Aumentar parcelas"
-            />
-          </View>
-          {installments > 1 && amount > 0 ? (
-            <Text variant="caption" color="textSecondary" style={{ fontVariant: ['tabular-nums'] }}>
-              {`${installments}x de ${formatMoney(firstInstallment)} · a 1ª sai deste ciclo`}
-            </Text>
-          ) : null}
-        </View>
-      ) : null}
-
-      <View style={styles.categories} accessibilityRole="radiogroup">
-        {shownCategories.map((c) => (
-          <Chip
-            key={c.id}
-            label={c.name}
-            icon={c.icon}
-            selected={c.id === categoryId}
-            onPress={() => {
-              setCategoryId(c.id);
+      {isExpense ? (
+        <>
+          <ChipGroup
+            scroll
+            options={methods.map((m) => ({ value: m.id, label: m.name }))}
+            value={methodId}
+            onChange={(v) => {
+              setMethodId(v);
               setRecentKey(null);
             }}
           />
-        ))}
-        {categories.length > VISIBLE_CATEGORIES ? (
-          <Chip
-            label={showAllCategories ? 'Ver menos' : 'Ver todas'}
-            selected={false}
-            onPress={() => setShowAllCategories((v) => !v)}
-          />
-        ) : null}
-      </View>
 
-      <TextField value={description} onChangeText={setDescription} placeholder="Ex.: caldo de cana + pastel" returnKeyType="done" />
+          {isCredit ? (
+            <View style={styles.installments}>
+              <View style={styles.between}>
+                <Text variant="caption" color="textSecondary">
+                  Parcelas
+                </Text>
+                <Stepper
+                  value={installments}
+                  onChange={setInstallments}
+                  min={1}
+                  max={48}
+                  label={`${installments}x`}
+                  decreaseLabel="Diminuir parcelas"
+                  increaseLabel="Aumentar parcelas"
+                />
+              </View>
+              {installments > 1 && amount > 0 ? (
+                <Text variant="caption" color="textSecondary" style={{ fontVariant: ['tabular-nums'] }}>
+                  {`${installments}x de ${formatMoney(firstInstallment)} · a 1ª sai deste ciclo`}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={styles.categories} accessibilityRole="radiogroup">
+            {shownCategories.map((c) => (
+              <Chip
+                key={c.id}
+                label={c.name}
+                icon={c.icon}
+                selected={c.id === categoryId}
+                onPress={() => {
+                  setCategoryId(c.id);
+                  setRecentKey(null);
+                }}
+              />
+            ))}
+            {categories.length > VISIBLE_CATEGORIES ? (
+              <Chip
+                label={showAllCategories ? 'Ver menos' : 'Ver todas'}
+                selected={false}
+                onPress={() => setShowAllCategories((v) => !v)}
+              />
+            ) : null}
+          </View>
+        </>
+      ) : null}
+
+      <TextField
+        value={description}
+        onChangeText={setDescription}
+        placeholder={isExpense ? 'Ex.: caldo de cana + pastel' : 'Ex.: serviço extra'}
+        returnKeyType="done"
+      />
 
       <DateField
         value={date}
@@ -220,6 +271,24 @@ export default function NovoGasto() {
         maximumDate={state.today}
         displayText={date === state.today ? `Hoje, ${formatDayMonth(date)}` : formatDayMonth(date)}
       />
+
+      {!isExpense ? (
+        <View style={{ gap: spacing.xs }}>
+          <ChipGroup
+            options={[
+              { value: 'usar', label: 'Usar no ciclo' },
+              { value: 'guardar', label: 'Guardar na Reserva' },
+            ]}
+            value={saveToReserve ? 'guardar' : 'usar'}
+            onChange={(v) => setSaveToReserve(v === 'guardar')}
+          />
+          <Text variant="caption" color="textSecondary">
+            {saveToReserve
+              ? 'O valor vai direto para a Reserva e não aparece como dinheiro livre para gastar.'
+              : 'O valor soma no livre deste ciclo e na base das metas 50/30/20.'}
+          </Text>
+        </View>
+      ) : null}
     </Sheet>
   );
 }

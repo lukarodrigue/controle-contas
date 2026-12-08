@@ -37,7 +37,7 @@
     "ios": "expo start --ios",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "test:db": "node supabase/tests/migration.test.mjs supabase/migrations/0001_init.sql"
+    "test:db": "node supabase/tests/migration.test.mjs supabase/migrations/0001_init.sql supabase/migrations/0002_extra_income.sql"
   },
   "private": true,
   "jest": {

@@ -8,13 +8,14 @@ Feito com Expo SDK 58, Expo Router e TypeScript. Projeto de estudo e portfólio.
 
 - Etapas 1, 2 e 4 do roadmap: telas, banco no Supabase e login de verdade.
 - As telas leem e gravam no Supabase (`src/data/api.ts`). Cada usuário só vê os próprios dados, garantido pelas regras de RLS do banco.
-- Regras de negócio puras em `src/domain`, com 26 testes. A migração do banco tem outros 29 testes (`npm run test:db`).
+- Entradas extras (renda além do salário): somam no livre e na base do 50/30/20, com a opção de guardar direto na Reserva.
+- Regras de negócio puras em `src/domain`, com 29 testes. As migrações do banco têm testes próprios (`npm run test:db`).
 
 ## Como rodar
 
 Pré-requisitos: Node 20 ou mais novo, o app **Expo Go** no celular (mesma rede Wi-Fi do computador) e uma conta no Expo (`npx expo login` no terminal e login no Expo Go, com a mesma conta).
 
-1. Crie um projeto no [Supabase](https://supabase.com) e rode `supabase/migrations/0001_init.sql` no SQL Editor.
+1. Crie um projeto no [Supabase](https://supabase.com) e rode no SQL Editor, em ordem, os arquivos de `supabase/migrations/` (`0001_init.sql`, depois `0002_extra_income.sql`).
 2. Crie o arquivo `.env` na raiz:
    ```
    EXPO_PUBLIC_SUPABASE_URL=https://SEU-PROJETO.supabase.co
@@ -32,7 +33,7 @@ Pré-requisitos: Node 20 ou mais novo, o app **Expo Go** no celular (mesma rede 
 | Comando | O que faz |
 | --- | --- |
 | `npm test` | Testes das regras de negócio |
-| `npm run test:db` | Testa a migração num Postgres embutido, com dois usuários |
+| `npm run test:db` | Testa as migrações num Postgres embutido, com dois usuários |
 | `npm run typecheck` | Checagem de tipos do TypeScript |
 | `npx expo start --clear` | Inicia limpando o cache (use depois de mudar o `.env`) |
 

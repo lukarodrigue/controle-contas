@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
@@ -14,30 +14,36 @@ import { useToast } from '@/components/Toast';
 import { errorMessage, useStore } from '@/data/store';
 import { useCycleData, useLookups } from '@/data/selectors';
 import type { ChargeRow } from '@/domain/budget';
-import type { Transaction } from '@/data/types';
+import type { Income, Transaction } from '@/data/types';
 import { formatAmount, formatDayHeader } from '@/lib/format';
 import { colors, spacing } from '@/theme';
+
+type Row = { kind: 'charge'; charge: ChargeRow } | { kind: 'income'; income: Income };
 
 export default function Lancamentos() {
   const { state, actions } = useStore();
   const toast = useToast();
   const { category, method } = useLookups();
   const [seq, setSeq] = useState<number | undefined>(undefined);
-  const { cycle, current, isCurrent, charges, summary } = useCycleData(seq);
+  const { cycle, current, isCurrent, charges, incomes, summary } = useCycleData(seq);
   const [details, setDetails] = useState<Transaction | null>(null);
 
-  // Agrupa por dia (mais recente primeiro), com total do dia.
+  // Gastos e entradas agrupados por dia (mais recente primeiro). O total do dia soma só os gastos.
   const groups = useMemo(() => {
-    const map = new Map<string, ChargeRow[]>();
-    for (const row of charges) map.set(row.tx.date, [...(map.get(row.tx.date) ?? []), row]);
-    return [...map.entries()].map(([date, rows]) => ({
-      date,
-      rows,
-      total: rows.reduce((s, r) => s + r.amountCents, 0),
-    }));
-  }, [charges]);
+    const map = new Map<string, Row[]>();
+    const push = (date: string, row: Row) => map.set(date, [...(map.get(date) ?? []), row]);
+    for (const income of incomes) push(income.date, { kind: 'income', income });
+    for (const charge of charges) push(charge.tx.date, { kind: 'charge', charge });
+    return [...map.entries()]
+      .sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0))
+      .map(([date, rows]) => ({
+        date,
+        rows,
+        total: rows.reduce((s, r) => s + (r.kind === 'charge' ? r.charge.amountCents : 0), 0),
+      }));
+  }, [charges, incomes]);
 
-  const remove = (tx: Transaction) =>
+  const removeTransaction = (tx: Transaction) =>
     confirmDelete(tx, async () => {
       try {
         await actions.deleteTransaction(tx.id);
@@ -47,7 +53,31 @@ export default function Lancamentos() {
       }
     });
 
-  const count = charges.length;
+  const removeIncome = (income: Income) =>
+    Alert.alert('Excluir esta entrada?', 'Se você guardou o valor na Reserva, esse lançamento também é excluído.', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Excluir',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await actions.deleteIncome(income.id);
+            toast('Entrada excluída');
+          } catch (e) {
+            toast(errorMessage(e, 'Não deu para excluir. Tente de novo.'));
+          }
+        },
+      },
+    ]);
+
+  const count = charges.length + incomes.length;
+  const summaryLine = [
+    `${count} ${count === 1 ? 'lançamento' : 'lançamentos'}`,
+    `gastos ${formatAmount(summary.spentCents)}`,
+    summary.extraIncomeCents > 0 ? `entradas ${formatAmount(summary.extraIncomeCents)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <Screen title="Lançamentos" refreshable>
@@ -63,16 +93,14 @@ export default function Lancamentos() {
         <View style={styles.empty}>
           <Icon name="receipt" size={32} />
           <Text color="textSecondary" align="center">
-            {cycle.archivedSpentCents
-              ? `Os gastos deste ciclo não estão nos dados de exemplo. Total gasto: ${formatAmount(summary.spentCents)}.`
-              : 'Nenhum gasto neste ciclo ainda.'}
+            Nenhum gasto neste ciclo ainda.
           </Text>
           {isCurrent ? <Button label="Lançar gasto" onPress={() => router.push('/novo')} style={{ alignSelf: 'stretch' }} /> : null}
         </View>
       ) : (
         <>
           <Text variant="caption" color="textSecondary" style={{ fontVariant: ['tabular-nums'] }}>
-            {`${count} ${count === 1 ? 'lançamento' : 'lançamentos'} · total ${formatAmount(summary.spentCents)}`}
+            {summaryLine}
           </Text>
           {groups.map((g) => (
             <View key={g.date} style={{ gap: spacing.sm }}>
@@ -80,18 +108,44 @@ export default function Lancamentos() {
                 <Text variant="caption" color="textSecondary">
                   {formatDayHeader(g.date)}
                 </Text>
-                <Text variant="caption" color="textSecondary" style={{ fontVariant: ['tabular-nums'] }}>
-                  {formatAmount(g.total)}
-                </Text>
+                {g.total > 0 ? (
+                  <Text variant="caption" color="textSecondary" style={{ fontVariant: ['tabular-nums'] }}>
+                    {formatAmount(g.total)}
+                  </Text>
+                ) : null}
               </View>
               <Card style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
                 {g.rows.map((row, i) => {
-                  const cat = category(row.tx.categoryId);
+                  if (row.kind === 'income') {
+                    const inc = row.income;
+                    return (
+                      <SwipeableRow key={`inc-${inc.id}`} enabled={isCurrent} onDelete={() => removeIncome(inc)}>
+                        <Pressable
+                          onLongPress={() => removeIncome(inc)}
+                          accessibilityLabel={`Entrada ${inc.description || ''}, mais ${formatAmount(inc.amountCents)}`}
+                          style={[styles.row, i > 0 && styles.rowBorder]}
+                        >
+                          <View style={[styles.iconCircle, { backgroundColor: colors.successSoft }]}>
+                            <Icon name="plus" size={20} color="success" />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text numberOfLines={1}>{inc.description || 'Entrada'}</Text>
+                            <Text variant="caption" color="textSecondary">
+                              Entrada
+                            </Text>
+                          </View>
+                          <Text variant="bodyStrong" color="success">{`+${formatAmount(inc.amountCents)}`}</Text>
+                        </Pressable>
+                      </SwipeableRow>
+                    );
+                  }
+                  const ch = row.charge;
+                  const cat = category(ch.tx.categoryId);
                   return (
-                    <SwipeableRow key={`${row.tx.id}-${row.installment}`} enabled={isCurrent} onDelete={() => remove(row.tx)}>
+                    <SwipeableRow key={`${ch.tx.id}-${ch.installment}`} enabled={isCurrent} onDelete={() => removeTransaction(ch.tx)}>
                       <Pressable
-                        onPress={() => setDetails(row.tx)}
-                        onLongPress={() => remove(row.tx)}
+                        onPress={() => setDetails(ch.tx)}
+                        onLongPress={() => removeTransaction(ch.tx)}
                         accessibilityRole="button"
                         accessibilityHint="Toque para ver detalhes"
                         style={[styles.row, i > 0 && styles.rowBorder]}
@@ -102,16 +156,16 @@ export default function Lancamentos() {
                         <View style={{ flex: 1 }}>
                           <View style={styles.titleLine}>
                             <Text numberOfLines={1} style={{ flexShrink: 1 }}>
-                              {row.tx.description || cat?.name}
+                              {ch.tx.description || cat?.name}
                             </Text>
-                            {row.tx.recurringId ? <Badge label="Fixo" tone="neutral" /> : null}
+                            {ch.tx.recurringId ? <Badge label="Fixo" tone="neutral" /> : null}
                           </View>
                           <Text variant="caption" color="textSecondary" numberOfLines={1}>
-                            {`${cat?.name ?? ''} · ${method(row.tx.paymentMethodId)?.name ?? ''}`}
+                            {`${cat?.name ?? ''} · ${method(ch.tx.paymentMethodId)?.name ?? ''}`}
                           </Text>
                         </View>
-                        {row.tx.installments > 1 ? <Badge label={`${row.installment}/${row.tx.installments}`} tone="neutral" /> : null}
-                        <Text variant="bodyStrong">{formatAmount(row.amountCents)}</Text>
+                        {ch.tx.installments > 1 ? <Badge label={`${ch.installment}/${ch.tx.installments}`} tone="neutral" /> : null}
+                        <Text variant="bodyStrong">{formatAmount(ch.amountCents)}</Text>
                       </Pressable>
                     </SwipeableRow>
                   );
@@ -130,7 +184,15 @@ export default function Lancamentos() {
 const styles = StyleSheet.create({
   empty: { alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xxl },
   groupHeader: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.sm },
-  row: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.surface },
+  row: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+    backgroundColor: colors.surface,
+  },
   rowBorder: { borderTopWidth: 1, borderTopColor: colors.border },
   iconCircle: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceMuted, alignItems: 'center', justifyContent: 'center' },
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },

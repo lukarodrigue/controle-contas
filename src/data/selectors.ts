@@ -4,6 +4,7 @@ import {
   classBreakdown,
   criticalCategories,
   cutSuggestions,
+  incomesInCycle,
   pendingRecurring,
   summarizeCycle,
 } from '@/domain/budget';
@@ -16,13 +17,14 @@ export function useCycleData(seq?: number) {
     const current = currentCycle(state);
     const cycle = state.cycles.find((c) => c.seq === (seq ?? current.seq)) ?? current;
     const isCurrent = cycle.seq === current.seq;
-    const summary = summarizeCycle(cycle, state.transactions, state.recurring, state.today);
-    const classes = classBreakdown(cycle, state.transactions, state.recurring, state.categories, state.targets);
+    const summary = summarizeCycle(cycle, state.transactions, state.recurring, state.today, state.incomes);
+    const classes = classBreakdown(cycle, state.transactions, state.recurring, state.categories, state.targets, state.incomes);
     const critical = criticalCategories(cycle, state.transactions, state.recurring, state.categories, summary);
     const cuts = cutSuggestions(cycle, state.transactions, state.categories, classes);
     const charges = chargesInCycle(state.transactions, cycle.seq);
     const pending = isCurrent ? pendingRecurring(state.recurring, state.transactions, cycle.seq) : [];
-    return { cycle, current, isCurrent, summary, classes, critical, cuts, charges, pending };
+    const incomes = incomesInCycle(state.incomes, cycle.seq);
+    return { cycle, current, isCurrent, summary, classes, critical, cuts, charges, pending, incomes };
   }, [state, seq]);
 }
 

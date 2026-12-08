@@ -6,6 +6,7 @@ import type {
   Category,
   Cycle,
   IconName,
+  Income,
   PaymentMethod,
   Recurring,
   Targets,
@@ -148,6 +149,14 @@ interface TransactionRow {
   charges: ChargeRow[];
 }
 
+interface IncomeRow {
+  id: string;
+  description: string;
+  amount_cents: number;
+  received_on: string;
+  cycle_seq: number;
+}
+
 /** Lançamentos carregados por vez (os mais recentes). Paginação fica para depois. */
 const TRANSACTION_LIMIT = 1000;
 
@@ -159,6 +168,7 @@ export interface Snapshot {
   paymentMethods: PaymentMethod[];
   recurring: Recurring[];
   transactions: Transaction[];
+  incomes: Income[];
 }
 
 const n = (v: number | string | null): number => (v === null ? 0 : Number(v));
@@ -205,7 +215,7 @@ export function mapTransaction(r: TransactionRow): Transaction {
 }
 
 export async function loadSnapshot(): Promise<Snapshot> {
-  const [profile, cycles, categories, methods, recurring, transactions] = await Promise.all([
+  const [profile, cycles, categories, methods, recurring, transactions, incomes] = await Promise.all([
     supabase
       .from('profiles')
       .select('payday_rule, payday_number, target_essential_pct, target_non_essential_pct, target_savings_pct')
@@ -227,9 +237,16 @@ export async function loadSnapshot(): Promise<Snapshot> {
       .order('created_at', { ascending: false })
       .limit(TRANSACTION_LIMIT)
       .returns<TransactionRow[]>(),
+    supabase
+      .from('incomes')
+      .select('id, description, amount_cents, received_on, cycle_seq')
+      .order('received_on', { ascending: false })
+      .limit(TRANSACTION_LIMIT)
+      .returns<IncomeRow[]>(),
   ]);
 
-  const firstError = [profile, cycles, categories, methods, recurring, transactions].find((r) => r.error)?.error ?? null;
+  const firstError =
+    [profile, cycles, categories, methods, recurring, transactions, incomes].find((r) => r.error)?.error ?? null;
   if (firstError || !profile.data) throw friendly(firstError, DB_MESSAGES, 'Não deu para carregar seus dados.');
 
   return {
@@ -266,6 +283,13 @@ export async function loadSnapshot(): Promise<Snapshot> {
       active: r.active,
     })),
     transactions: (transactions.data ?? []).map(mapTransaction),
+    incomes: (incomes.data ?? []).map((i) => ({
+      id: i.id,
+      description: i.description,
+      amountCents: n(i.amount_cents),
+      date: i.received_on,
+      cycleSeq: i.cycle_seq,
+    })),
   };
 }
 
@@ -323,6 +347,41 @@ export async function createTransaction(input: NewTransactionInput, methods: Pay
     })),
   });
   if (error) fail(error);
+}
+
+/**
+ * Entrada extra. Com `saveToReserve`, o mesmo valor vai direto para a categoria Reserva
+ * (o banco grava os dois juntos) e o livre não muda.
+ */
+export async function createIncome(
+  p: { description: string; amountCents: number; date: ISODate; saveToReserve: boolean },
+  ctx: { categories: Category[]; methods: PaymentMethod[] },
+) {
+  let saveCategory: string | null = null;
+  let saveMethod: string | null = null;
+  if (p.saveToReserve) {
+    const savings = ctx.categories.filter((c) => c.budgetClass === 'savings' && !c.archived);
+    const reserve = savings.find((c) => c.name === 'Reserva') ?? savings[0];
+    const method =
+      ctx.methods.find((m) => m.type === 'pix' && !m.archived) ?? ctx.methods.find((m) => m.type !== 'credit' && !m.archived);
+    if (!reserve || !method) throw new AppError('Crie uma categoria de poupança e uma forma de pagamento que não seja crédito.');
+    saveCategory = reserve.id;
+    saveMethod = method.id;
+  }
+  const { error } = await supabase.rpc('create_income', {
+    p_description: p.description,
+    p_amount_cents: p.amountCents,
+    p_received_on: p.date,
+    p_save_category_id: saveCategory,
+    p_save_payment_method_id: saveMethod,
+  });
+  if (error) fail(error);
+}
+
+/** Apaga a entrada e, se ela foi guardada, o lançamento na Reserva junto (função delete_income). */
+export async function deleteIncome(id: string) {
+  const { error } = await supabase.rpc('delete_income', { p_id: id });
+  if (error) fail(error, 'Não deu para excluir. Tente de novo.');
 }
 
 export async function deleteTransaction(id: string) {

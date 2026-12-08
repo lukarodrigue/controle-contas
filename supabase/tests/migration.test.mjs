@@ -3,7 +3,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 
-const migration = readFileSync(process.argv[2], 'utf8');
+const migrations = process.argv.slice(2).map((f) => readFileSync(f, 'utf8'));
 const db = new PGlite();
 let failures = 0;
 const ok = (cond, msg) => {
@@ -33,8 +33,8 @@ await db.exec(`
   grant execute on function auth.uid() to anon, authenticated;
 `);
 
-await db.exec(migration);
-console.log('Migração aplicada sem erro.');
+for (const m of migrations) await db.exec(m);
+console.log(`${migrations.length} migração(ões) aplicada(s) sem erro.`);
 
 // Privilégios padrão que o Supabase dá às tabelas do schema public.
 await db.exec(`
@@ -140,6 +140,25 @@ await expectError(`select public.close_cycle(200000, '2026-12-20', '2027-01-06',
   JSON.stringify([{ kind: 'reserve', category_id: await cat('Lazer'), payment_method_id: await pm('Pix'), amount_cents: 1000 }]),
 ], /categorias de poupança/, 'sobra para categoria que não é poupança é recusada');
 
+// Entradas extras (migração 0002)
+const income = async (desc, amount, date, saveCat = null, savePm = null) =>
+  (await q(`select public.create_income($1, $2, $3, $4, $5) as id`, [desc, amount, date, saveCat, savePm]))[0].id;
+await income('Serviço extra', 30000, '2026-12-08');
+ok((await free(cycle1)) === 110000, `entrada de 300,00 sobe o livre para 1.100,00 (deu ${(await free(cycle1)) / 100})`);
+await income('Venda', 5000, '2026-12-09', await cat('Reserva'), await pm('Pix'));
+ok((await free(cycle1)) === 110000, 'entrada guardada na Reserva não muda o livre');
+ok((await q(`select count(*)::int c from public.transactions where description = 'Guardado: Venda'`))[0].c === 1, 'guardar cria o lançamento na Reserva');
+await expectError(`select public.create_income('x', 1000, '2026-11-01', null, null)`, [], /anterior ao primeiro ciclo/, 'entrada antes do primeiro ciclo é recusada');
+await expectError(`select public.create_income('x', 1000, '2026-12-10', $1, $2)`, [await cat('Lazer'), await pm('Pix')], /categoria de poupança/, 'guardar entrada em categoria que não é poupança é recusado (e nada é gravado)');
+ok((await q(`select count(*)::int c from public.incomes`))[0].c === 2, 'a entrada recusada não ficou gravada (tudo ou nada)');
+// Excluir uma entrada guardada apaga junto o lançamento na Reserva; o livre fica igual.
+const temp = await income('Bico', 7000, '2026-12-11', await cat('Reserva'), await pm('Pix'));
+ok((await q(`select count(*)::int c from public.transactions where description = 'Guardado: Bico'`))[0].c === 1, 'entrada guardada ligada ao lançamento na Reserva');
+await q(`select public.delete_income($1)`, [temp]);
+ok((await q(`select count(*)::int c from public.transactions where description = 'Guardado: Bico'`))[0].c === 0
+  && (await q(`select count(*)::int c from public.incomes where id = $1`, [temp]))[0].c === 0, 'excluir a entrada apaga os dois');
+ok((await free(cycle1)) === 110000, 'depois de excluir, o livre volta a 1.100,00');
+
 const cycle2 = (await q(`select public.close_cycle(200000, '2026-12-20', '2027-01-06', $1::jsonb) as id`, [
   JSON.stringify([
     { kind: 'reserve', category_id: await cat('Reserva'), payment_method_id: await pm('Pix'), amount_cents: 20000 },
@@ -149,19 +168,20 @@ const cycle2 = (await q(`select public.close_cycle(200000, '2026-12-20', '2027-0
 const closed = (await q(`select end_date::text, leftover_cents::int, to_next_cents::int, to_reserve_cents::int, to_invest_cents::int,
                                 closed_at is not null as closed from public.pay_cycles where id = $1`, [cycle1]))[0];
 ok(closed.closed && closed.end_date === '2026-12-19', `ciclo 1 fechado na véspera (${closed.end_date})`);
-// Sobra = 800 livres + 100 da internet não paga (passa para o próximo ciclo) = 900.
-ok(closed.leftover_cents === 90000 && closed.to_next_cents === 60000 && closed.to_reserve_cents === 20000 && closed.to_invest_cents === 10000,
-  `sobra 900,00 = 600,00 próximo + 200,00 reserva + 100,00 investimento (${JSON.stringify(closed)})`);
+// Sobra = 1.100 livres + 100 da internet não paga (passa para o próximo ciclo) = 1.200.
+ok(closed.leftover_cents === 120000 && closed.to_next_cents === 90000 && closed.to_reserve_cents === 20000 && closed.to_invest_cents === 10000,
+  `sobra 1.200,00 = 900,00 próximo + 200,00 reserva + 100,00 investimento (${JSON.stringify(closed)})`);
 const c2 = (await q(`select seq, opening_balance_cents::int o from public.pay_cycles where id = $1`, [cycle2]))[0];
-ok(c2.seq === 2 && c2.o === 60000, 'ciclo 2 abre com saldo inicial de 600,00');
-// Ciclo 2: 600 + 2.000 − tênis 2/3 (66,66) − fixos pendentes (internet 100 + aluguel 400) = 2.033,34
-ok((await free(cycle2)) === 203334, `livre do ciclo 2 = 2.033,34 (deu ${(await free(cycle2)) / 100})`);
-ok((await free(cycle1)) === 60000, 'ciclo 1 fechado: livre restante = o que foi para o próximo ciclo (600,00)');
+ok(c2.seq === 2 && c2.o === 90000, 'ciclo 2 abre com saldo inicial de 900,00');
+// Ciclo 2: 900 + 2.000 − tênis 2/3 (66,66) − fixos pendentes (internet 100 + aluguel 400) = 2.333,34
+ok((await free(cycle2)) === 233334, `livre do ciclo 2 = 2.333,34 (deu ${(await free(cycle2)) / 100})`);
+ok((await free(cycle1)) === 90000, 'ciclo 1 fechado: livre restante = o que foi para o próximo ciclo (900,00)');
 
 // --- Usuário B: não enxerga nem mexe em nada de A ---
 await asUser(B);
 ok((await q('select count(*)::int c from public.transactions'))[0].c === 0, 'B não vê lançamentos de A');
 ok((await q('select count(*)::int c from public.pay_cycles'))[0].c === 0, 'B não vê ciclos de A');
+ok((await q('select count(*)::int c from public.incomes'))[0].c === 0, 'B não vê entradas de A');
 ok((await q('select public.cycle_free_cents($1) as v', [cycle1]))[0].v === null, 'B não consegue calcular o livre de A');
 const upd = await db.query(`update public.pay_cycles set income_cents = 1 where id = $1`, [cycle1]);
 ok(upd.affectedRows === 0, 'B não consegue alterar ciclo de A');
