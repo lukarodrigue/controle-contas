@@ -52,7 +52,8 @@ export default function SalarioCaiu() {
   const [toReserve, setToReserve] = useState(0);
   const [toInvest, setToInvest] = useState(0);
 
-  const leftover = summary.freeCents;
+  // Fixos não pagos passam para o próximo ciclo, então voltam para a sobra (regra 7).
+  const leftover = summary.freeCents + summary.pendingFixedCents;
   const positive = leftover > 0;
   const toNext = positive ? leftover - toReserve - toInvest : leftover;
   const splitError = positive && toReserve + toInvest > leftover ? `A soma passou da sobra de ${formatAmount(leftover)}.` : null;
@@ -90,6 +91,11 @@ export default function SalarioCaiu() {
         <Text variant="heading" color={positive ? 'success' : 'danger'} style={{ fontVariant: ['tabular-nums'] }}>
           {formatMoney(leftover)}
         </Text>
+        {summary.pendingFixedCents > 0 ? (
+          <Text variant="caption" color="textSecondary">
+            {`Inclui ${formatAmount(summary.pendingFixedCents)} de fixos não pagos, que passam para o próximo ciclo.`}
+          </Text>
+        ) : null}
       </Card>
 
       {positive ? (

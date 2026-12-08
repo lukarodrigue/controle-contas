@@ -132,15 +132,13 @@ function reducer(state: AppState, action: Action): AppState {
     case 'closeCycle': {
       const cur = currentCycle(state);
       const closingEnd = dayBefore(action.startDate);
-      // Saldo livre no fechamento (mesma conta do dashboard, com os fixos pendentes descontados).
+      // Sobra = saldo inicial + salário − cobranças do ciclo (mesma conta da função close_cycle do banco).
+      // Fixos não pagos até aqui passam para o próximo ciclo, que os conta como pendentes.
       const spent = state.transactions
         .flatMap((t) => t.charges)
         .filter((c) => c.cycleSeq === cur.seq)
         .reduce((s, c) => s + c.amountCents, 0);
-      const pendingFixed = state.recurring
-        .filter((r) => r.active && !state.transactions.some((t) => t.recurringId === r.id && t.recurringCycleSeq === cur.seq))
-        .reduce((s, r) => s + r.amountCents, 0);
-      const leftover = cur.openingCents + cur.incomeCents - spent - pendingFixed;
+      const leftover = cur.openingCents + cur.incomeCents - spent;
       const toReserve = leftover > 0 ? action.toReserveCents : 0;
       const toInvest = leftover > 0 ? action.toInvestCents : 0;
       const toNext = leftover > 0 ? leftover - toReserve - toInvest : leftover;
