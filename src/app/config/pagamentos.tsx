@@ -9,7 +9,7 @@ import { Stepper, TextField } from '@/components/Fields';
 import { Icon, type AnyIconName } from '@/components/Icon';
 import { Sheet } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
-import { newId, useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
 import type { PaymentMethod, PaymentType } from '@/data/types';
 import { spacing, TOUCH } from '@/theme';
 
@@ -27,20 +27,30 @@ export default function Pagamentos() {
   const { state, actions } = useStore();
   const toast = useToast();
   const [form, setForm] = useState<PaymentMethod | null>(null);
+  const [saving, setSaving] = useState(false);
   const isCredit = form?.type === 'credit';
   const canSave = !!form && form.name.trim().length > 0 && (!isCredit || (!!form.closingDay && !!form.dueDay));
 
+  // id vazio = forma nova: o banco cria a linha e gera o id.
+  const persist = async (method: PaymentMethod, done: string) => {
+    setSaving(true);
+    try {
+      await actions.upsertPaymentMethod(method);
+      setForm(null);
+      toast(done);
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = () => {
     if (!form || !canSave) return;
-    actions.upsertPaymentMethod({
-      ...form,
-      id: form.id || newId('pm'),
-      name: form.name.trim(),
-      closingDay: isCredit ? form.closingDay : null,
-      dueDay: isCredit ? form.dueDay : null,
-    });
-    setForm(null);
-    toast('Salvo');
+    persist(
+      { ...form, name: form.name.trim(), closingDay: isCredit ? form.closingDay : null, dueDay: isCredit ? form.dueDay : null },
+      'Salvo',
+    );
   };
 
   const list = state.paymentMethods.filter((m) => !m.archived);
@@ -85,16 +95,13 @@ export default function Pagamentos() {
         title={form?.id ? 'Editar forma de pagamento' : 'Nova forma de pagamento'}
         footer={
           <View style={{ gap: spacing.xs }}>
-            <Button label="Salvar" disabled={!canSave} onPress={save} />
+            <Button label="Salvar" disabled={!canSave} loading={saving} onPress={save} />
             {form?.id ? (
               <Button
                 variant="danger-text"
                 label="Arquivar"
-                onPress={() => {
-                  actions.upsertPaymentMethod({ ...form, archived: true });
-                  setForm(null);
-                  toast('Forma de pagamento arquivada');
-                }}
+                disabled={saving}
+                onPress={() => persist({ ...form, archived: true }, 'Forma de pagamento arquivada')}
               />
             ) : null}
           </View>

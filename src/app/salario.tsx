@@ -9,7 +9,7 @@ import { ChipGroup } from '@/components/Chip';
 import { DateField, MoneyInput } from '@/components/Fields';
 import { Icon, type AnyIconName } from '@/components/Icon';
 import { useToast } from '@/components/Toast';
-import { useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
 import { useCycleData } from '@/data/selectors';
 import { formatAmount, formatCycleRange, formatFullDate, formatMoney } from '@/lib/format';
 import { colors, fonts, radius, spacing } from '@/theme';
@@ -65,10 +65,17 @@ export default function SalarioCaiu() {
         : null;
   const newStart = income + (positive ? Math.max(0, toNext) : leftover);
 
-  const confirm = () => {
-    actions.closeCycle({ incomeCents: income, startDate: date, toReserveCents: toReserve, toInvestCents: toInvest });
-    toast('Novo ciclo iniciado');
-    router.back();
+  const [saving, setSaving] = useState(false);
+  const confirm = async () => {
+    setSaving(true);
+    try {
+      await actions.closeCycle({ incomeCents: income, startDate: date, toReserveCents: toReserve, toInvestCents: toInvest });
+      toast('Novo ciclo iniciado');
+      router.back();
+    } catch (e) {
+      setSaving(false);
+      toast(errorMessage(e, 'Não deu para fechar o ciclo. Tente de novo.'));
+    }
   };
 
   return (
@@ -76,7 +83,7 @@ export default function SalarioCaiu() {
       back
       title="Salário caiu"
       edges={['top', 'bottom']}
-      footer={<Button label="Começar novo ciclo" disabled={!!splitError || !!dateError || income === 0} onPress={confirm} />}
+      footer={<Button label="Começar novo ciclo" disabled={!!splitError || !!dateError || income === 0} loading={saving} onPress={confirm} />}
     >
       <Text variant="heading">Novo salário</Text>
       <MoneyInput size="field" label="Valor" value={income} onChange={setIncome} />

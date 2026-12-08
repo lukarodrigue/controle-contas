@@ -9,7 +9,7 @@ import { MoneyInput, TextField, Toggle } from '@/components/Fields';
 import { Icon } from '@/components/Icon';
 import { Sheet } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
-import { newId, useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
 import type { BudgetClass, Category, IconName } from '@/data/types';
 import { formatAmount } from '@/lib/format';
 import { colors, radius, spacing, TOUCH } from '@/theme';
@@ -32,6 +32,7 @@ export default function Categorias() {
   const toast = useToast();
   const [form, setForm] = useState<Category | null>(null);
   const [hasLimit, setHasLimit] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const open = (c: Category) => {
     setForm(c);
@@ -43,11 +44,23 @@ export default function Categorias() {
     state.categories.some((c) => c.id !== form.id && !c.archived && c.name.trim().toLowerCase() === form.name.trim().toLowerCase());
   const canSave = !!form && form.name.trim().length > 0 && !nameTaken && (!hasLimit || (form.limitCents ?? 0) > 0);
 
+  // id vazio = categoria nova: o banco cria a linha e gera o id.
+  const persist = async (category: Category, done: string) => {
+    setSaving(true);
+    try {
+      await actions.upsertCategory(category);
+      setForm(null);
+      toast(done);
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = () => {
     if (!form || !canSave) return;
-    actions.upsertCategory({ ...form, id: form.id || newId('cat'), name: form.name.trim(), limitCents: hasLimit ? form.limitCents : null });
-    setForm(null);
-    toast('Salvo');
+    persist({ ...form, name: form.name.trim(), limitCents: hasLimit ? form.limitCents : null }, 'Salvo');
   };
 
   return (
@@ -96,16 +109,13 @@ export default function Categorias() {
         title={form?.id ? 'Editar categoria' : 'Nova categoria'}
         footer={
           <View style={{ gap: spacing.xs }}>
-            <Button label="Salvar" disabled={!canSave} onPress={save} />
+            <Button label="Salvar" disabled={!canSave} loading={saving} onPress={save} />
             {form?.id ? (
               <Button
                 variant="danger-text"
                 label="Arquivar categoria"
-                onPress={() => {
-                  actions.upsertCategory({ ...form, archived: true });
-                  setForm(null);
-                  toast('Categoria arquivada');
-                }}
+                disabled={saving}
+                onPress={() => persist({ ...form, archived: true }, 'Categoria arquivada')}
               />
             ) : null}
           </View>

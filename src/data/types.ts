@@ -80,6 +80,8 @@ export interface CycleClosing {
 }
 
 export interface Cycle {
+  /** Id da linha em pay_cycles (ausente nos dados de exemplo). */
+  id?: string;
   seq: number;
   start: ISODate;
   /** Fim previsto (ciclo aberto) ou véspera do pagamento seguinte (ciclo fechado). */

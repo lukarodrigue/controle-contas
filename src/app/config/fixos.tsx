@@ -9,7 +9,7 @@ import { MoneyInput, Stepper, TextField, Toggle } from '@/components/Fields';
 import { Icon } from '@/components/Icon';
 import { Sheet } from '@/components/Sheet';
 import { useToast } from '@/components/Toast';
-import { newId, useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
 import { useLookups } from '@/data/selectors';
 import type { Recurring } from '@/data/types';
 import { formatAmount } from '@/lib/format';
@@ -20,6 +20,7 @@ export default function Fixos() {
   const { category, method } = useLookups();
   const toast = useToast();
   const [form, setForm] = useState<Recurring | null>(null);
+  const [saving, setSaving] = useState(false);
   const canSave = !!form && form.description.trim().length > 0 && form.amountCents > 0;
 
   const blank = (): Recurring => ({
@@ -32,11 +33,27 @@ export default function Fixos() {
     active: true,
   });
 
-  const save = () => {
+  // id vazio = fixo novo: o banco cria a linha e gera o id.
+  const save = async () => {
     if (!form || !canSave) return;
-    actions.upsertRecurring({ ...form, id: form.id || newId('r'), description: form.description.trim() });
-    setForm(null);
-    toast('Salvo');
+    setSaving(true);
+    try {
+      await actions.upsertRecurring({ ...form, description: form.description.trim() });
+      setForm(null);
+      toast('Salvo');
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleActive = async (r: Recurring, active: boolean) => {
+    try {
+      await actions.upsertRecurring({ ...r, active });
+    } catch (e) {
+      toast(errorMessage(e));
+    }
   };
 
   return (
@@ -76,7 +93,7 @@ export default function Fixos() {
                 </Pressable>
                 <Toggle
                   value={r.active}
-                  onChange={(active) => actions.upsertRecurring({ ...r, active })}
+                  onChange={(active) => toggleActive(r, active)}
                   label={`${r.description} ativo`}
                 />
               </View>
@@ -89,7 +106,7 @@ export default function Fixos() {
         visible={form !== null}
         onClose={() => setForm(null)}
         title={form?.id ? 'Editar fixo' : 'Novo fixo'}
-        footer={<Button label="Salvar" disabled={!canSave} onPress={save} />}
+        footer={<Button label="Salvar" disabled={!canSave} loading={saving} onPress={save} />}
       >
         {form ? (
           <>

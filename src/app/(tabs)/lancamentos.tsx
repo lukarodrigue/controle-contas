@@ -11,7 +11,7 @@ import { CycleSelector } from '@/components/CycleSelector';
 import { SwipeableRow } from '@/components/SwipeableRow';
 import { TransactionDetails, confirmDelete } from '@/components/TransactionDetails';
 import { useToast } from '@/components/Toast';
-import { useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
 import { useCycleData, useLookups } from '@/data/selectors';
 import type { ChargeRow } from '@/domain/budget';
 import type { Transaction } from '@/data/types';
@@ -38,9 +38,13 @@ export default function Lancamentos() {
   }, [charges]);
 
   const remove = (tx: Transaction) =>
-    confirmDelete(tx, () => {
-      actions.deleteTransaction(tx.id);
-      toast('Gasto excluído');
+    confirmDelete(tx, async () => {
+      try {
+        await actions.deleteTransaction(tx.id);
+        toast('Gasto excluído');
+      } catch (e) {
+        toast(errorMessage(e, 'Não deu para excluir. Tente de novo.'));
+      }
     });
 
   const count = charges.length;

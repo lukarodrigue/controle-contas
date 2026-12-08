@@ -7,7 +7,7 @@ import { Button } from '@/components/Button';
 import { Chip, ChipGroup } from '@/components/Chip';
 import { DateField, MoneyInput, Stepper, TextField } from '@/components/Fields';
 import { useToast } from '@/components/Toast';
-import { useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
 import { useCycleData } from '@/data/selectors';
 import { splitInstallments } from '@/domain/installments';
 import { cycleSeqForDate } from '@/domain/transactions';
@@ -92,11 +92,11 @@ export default function NovoGasto() {
 
   const firstInstallment = amount > 0 ? splitInstallments(amount, isCredit ? installments : 1)[0] : 0;
 
-  const save = () => {
+  const save = async () => {
     if (!categoryId || amount === 0) return;
     setSaving(true);
     try {
-      actions.addTransaction({
+      await actions.addTransaction({
         description: description.trim(),
         amountCents: amount,
         date,
@@ -108,9 +108,10 @@ export default function NovoGasto() {
       const newFree = summary.freeCents - (inCurrent ? firstInstallment : 0);
       toast(`${formatMoney(amount)} lançado · livre ${formatMoney(newFree)}`);
       close();
-    } catch {
+    } catch (e) {
+      // A folha continua aberta e preenchida.
       setSaving(false);
-      toast('Não deu para salvar. Seu gasto continua aqui.');
+      toast(errorMessage(e, 'Não deu para salvar. Seu gasto continua aqui.'));
     }
   };
 

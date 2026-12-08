@@ -25,7 +25,7 @@ export default function Ajustes() {
   const signOut = () =>
     Alert.alert('Sair da conta?', 'Você vai precisar entrar de novo.', [
       { text: 'Cancelar', style: 'cancel' },
-      { text: 'Sair', style: 'destructive', onPress: actions.signOut },
+      { text: 'Sair', style: 'destructive', onPress: () => void actions.signOut() },
     ]);
 
   return (

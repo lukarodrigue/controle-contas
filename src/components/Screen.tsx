@@ -3,6 +3,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { colors, spacing, TOUCH } from '@/theme';
+import { useStore } from '@/data/store';
 import { Text } from './Text';
 import { Icon } from './Icon';
 
@@ -30,11 +31,13 @@ export function Screen({
   right?: ReactNode;
   edges?: ('top' | 'bottom')[];
 }) {
+  const { actions } = useStore();
   const [refreshing, setRefreshing] = useState(false);
-  const onRefresh = () => {
-    // Com o backend, aqui entra o refetch dos dados. Nos dados de exemplo só simula.
+  // Puxar para baixo recarrega os dados do Supabase.
+  const onRefresh = async () => {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 600);
+    await actions.reload().catch(() => undefined);
+    setRefreshing(false);
   };
   return (
     <SafeAreaView style={styles.safe} edges={edges}>

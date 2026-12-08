@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { Screen } from '@/components/Screen';
 import { Text } from '@/components/Text';
 import { Button } from '@/components/Button';
@@ -8,7 +8,8 @@ import { Card } from '@/components/Surface';
 import { ChipGroup } from '@/components/Chip';
 import { DateField, MoneyInput, Stepper } from '@/components/Fields';
 import { Icon, type AnyIconName } from '@/components/Icon';
-import { useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
+import { useToast } from '@/components/Toast';
 import { paydayInMonth, predictedCycleEnd, type PaydayRule } from '@/domain/cycles';
 import { formatFullDate, formatWeekdayFull, type ISODate } from '@/lib/format';
 import { colors, radius, spacing } from '@/theme';
@@ -63,15 +64,23 @@ export default function BoasVindas() {
   const [income, setIncome] = useState(200000);
   const [date, setDate] = useState<ISODate>(() => lastPayday(state.today, { type: 'business_day', number: 5 }));
   const [openInvoices, setOpenInvoices] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const toast = useToast();
 
   const next = useMemo(() => nextPayday(state.today, rule), [state.today, ruleType, ruleNumber]); // eslint-disable-line react-hooks/exhaustive-deps
   const dateError = date > state.today ? 'A data não pode ser depois de hoje.' : null;
   const credit = state.paymentMethods.find((m) => m.type === 'credit' && !m.archived);
   const fixedCount = state.recurring.filter((r) => r.active).length;
 
-  const finish = () => {
-    actions.completeOnboarding({ rule, incomeCents: income, startDate: date, openInvoicesCents: openInvoices });
-    router.replace('/');
+  const finish = async () => {
+    setSaving(true);
+    try {
+      await actions.completeOnboarding({ rule, incomeCents: income, startDate: date, openInvoicesCents: openInvoices });
+      router.replace('/');
+    } catch (e) {
+      setSaving(false);
+      toast(errorMessage(e));
+    }
   };
 
   const canContinue = step === 2 ? income > 0 && !dateError : true;
@@ -81,10 +90,14 @@ export default function BoasVindas() {
       <Button label="Continuar" disabled={!canContinue} onPress={() => setStep((s) => s + 1)} />
     ) : (
       <View style={{ gap: spacing.xs }}>
-        <Button label="Concluir" onPress={finish} />
-        <Button variant="text" label="Fazer depois" onPress={finish} style={{ alignSelf: 'center' }} />
+        <Button label="Concluir" onPress={finish} loading={saving} />
+        <Button variant="text" label="Fazer depois" onPress={finish} disabled={saving} style={{ alignSelf: 'center' }} />
       </View>
     );
+
+  // Sem sessão volta ao login; quem já tem ciclo não passa por aqui de novo.
+  if (state.status === 'signedOut' || !state.session) return <Redirect href="/login" />;
+  if (!state.needsOnboarding && !saving) return <Redirect href="/" />;
 
   return (
     <Screen back={step > 1} onBack={() => setStep((s) => s - 1)} footer={footer} edges={['top', 'bottom']}>

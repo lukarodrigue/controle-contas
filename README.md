@@ -6,38 +6,41 @@ Feito com Expo SDK 58, Expo Router e TypeScript. Projeto de estudo e portfólio.
 
 ## Estado atual
 
-Etapa 1 do roadmap (fundação) concluída, mais as telas e as regras de negócio:
-
-- 8 telas e 5 subtelas de ajustes, convertidas do export do Google Stitch para React Native.
-- Regras de negócio puras em `src/domain` (ciclo, dia útil, fatura, parcelas, saldo, 50/30/20, status crítico, cortes), com 26 testes.
-- Dados em memória (`src/data/mock.ts`), iguais aos "Dados de exemplo" da Especificação das Telas.
-
-Ainda **não** tem backend: login, lançamentos e ajustes funcionam, mas somem ao fechar o app. O Supabase entra na etapa 2.
+- Etapas 1, 2 e 4 do roadmap: telas, banco no Supabase e login de verdade.
+- As telas leem e gravam no Supabase (`src/data/api.ts`). Cada usuário só vê os próprios dados, garantido pelas regras de RLS do banco.
+- Regras de negócio puras em `src/domain`, com 26 testes. A migração do banco tem outros 29 testes (`npm run test:db`).
 
 ## Como rodar
 
-Pré-requisitos: Node 20 ou mais novo e o app **Expo Go** no celular (mesma rede Wi-Fi do computador).
+Pré-requisitos: Node 20 ou mais novo, o app **Expo Go** no celular (mesma rede Wi-Fi do computador) e uma conta no Expo (`npx expo login` no terminal e login no Expo Go, com a mesma conta).
 
-```bash
-npm install
-npx expo start
-```
-
-Escaneie o QR code com a câmera (iPhone) ou com o Expo Go (Android).
-
-Para entrar: qualquer e-mail válido com senha de 8 caracteres ou mais. "Criar conta" leva ao primeiro acesso (4 passos) no próximo login.
+1. Crie um projeto no [Supabase](https://supabase.com) e rode `supabase/migrations/0001_init.sql` no SQL Editor.
+2. Crie o arquivo `.env` na raiz:
+   ```
+   EXPO_PUBLIC_SUPABASE_URL=https://SEU-PROJETO.supabase.co
+   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+   ```
+   Use só a chave **publishable**. A secret nunca vai para o app.
+3. Instale e rode:
+   ```bash
+   npm install
+   npx expo start
+   ```
 
 ### Comandos úteis
 
 | Comando | O que faz |
 | --- | --- |
-| `npm test` | Roda os testes das regras de negócio |
+| `npm test` | Testes das regras de negócio |
+| `npm run test:db` | Testa a migração num Postgres embutido, com dois usuários |
 | `npm run typecheck` | Checagem de tipos do TypeScript |
-| `npx expo start --clear` | Inicia limpando o cache do Metro |
+| `npx expo start --clear` | Inicia limpando o cache (use depois de mudar o `.env`) |
 
-## Data fixa
+## Limites conhecidos
 
-O app usa **20/12/2026** como "hoje" (`TODAY` em `src/data/mock.ts`), para os números baterem com a especificação: livre de R$ 800,00, R$ 44 por dia, Lanches estourado, Delivery em risco. Quando o backend entrar, `TODAY` vira a data do aparelho.
+- O app carrega os 1.000 lançamentos mais recentes. Paginação fica para depois.
+- Sem internet, lançar mostra erro e mantém o formulário preenchido. A fila offline está na v2.
+- O atalho no ícone do app ainda não existe: precisa de development build (etapa 5).
 
 ## Estrutura
 
@@ -53,7 +56,8 @@ src/
     config/              subtelas de Ajustes
   components/            componentes base (botão, cartão, chip, folha, toast...)
   domain/                regras de negócio puras + __tests__
-  data/                  tipos, dados de exemplo, estado em memória e seletores
+  data/                  api.ts (Supabase), store, seletores, tipos e dados de exemplo dos testes
+  lib/supabase.ts        cliente do Supabase (sessão salva no aparelho)
   lib/format.ts          dinheiro e datas em pt-BR, sem depender de Intl
   theme/                 tokens de cor, tipografia e espaçamento
 ```
@@ -76,9 +80,9 @@ O Stitch não gerou as subtelas de categorias, formas de pagamento, gastos fixos
 
 ## Próximos passos (roadmap)
 
-1. ~~Fundação~~ (feito)
-2. Banco: migração SQL no Supabase com tabelas, RLS, trigger de cadastro e as funções `create_transaction` e `close_cycle`
-3. Regras de negócio: já estão em `src/domain`; falta ligar ao banco
-4. Login real com Supabase Auth
-5. Lançamento rápido gravando no banco + atalho do ícone (development build)
-6. Dashboard, faturas, lançamentos, fechamento e ajustes lendo do banco
+1. ~~Fundação~~
+2. ~~Banco: migração com tabelas, RLS, trigger de cadastro e funções~~
+3. ~~Regras de negócio em `src/domain`~~
+4. ~~Login com Supabase Auth e telas lendo e gravando no banco~~
+5. Atalho do ícone (development build com EAS)
+6. Refinos de interface e v2 (widget, fila offline, edição de lançamento)

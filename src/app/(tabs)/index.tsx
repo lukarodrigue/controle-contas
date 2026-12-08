@@ -11,7 +11,7 @@ import { CycleSelector } from '@/components/CycleSelector';
 import { Sheet } from '@/components/Sheet';
 import { MoneyInput } from '@/components/Fields';
 import { useToast } from '@/components/Toast';
-import { useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
 import { useCycleData, useLookups } from '@/data/selectors';
 import type { ClassStatus } from '@/domain/budget';
 import type { Recurring } from '@/data/types';
@@ -72,20 +72,28 @@ export default function Dashboard() {
     return `${formatAmount(c.leftoverCents)} · ${parts.join(', ')}`;
   })();
 
-  const confirmPay = () => {
+  const [payingSaving, setPayingSaving] = useState(false);
+  const confirmPay = async () => {
     if (!paying) return;
-    actions.addTransaction({
-      description: paying.description,
-      amountCents: payAmount,
-      date: state.today,
-      categoryId: paying.categoryId,
-      paymentMethodId: paying.paymentMethodId,
-      installments: 1,
-      recurringId: paying.id,
-    });
-    const newFree = summary.freeCents - (payAmount - paying.amountCents);
-    toast(`${paying.description} pago · livre ${formatMoney(newFree)}`);
-    setPaying(null);
+    setPayingSaving(true);
+    try {
+      await actions.addTransaction({
+        description: paying.description,
+        amountCents: payAmount,
+        date: state.today,
+        categoryId: paying.categoryId,
+        paymentMethodId: paying.paymentMethodId,
+        installments: 1,
+        recurringId: paying.id,
+      });
+      const newFree = summary.freeCents - (payAmount - paying.amountCents);
+      toast(`${paying.description} pago · livre ${formatMoney(newFree)}`);
+      setPaying(null);
+    } catch (e) {
+      toast(errorMessage(e));
+    } finally {
+      setPayingSaving(false);
+    }
   };
 
   return (
@@ -278,7 +286,7 @@ export default function Dashboard() {
         visible={paying !== null}
         onClose={() => setPaying(null)}
         title={paying?.description}
-        footer={<Button label="Confirmar pagamento" disabled={payAmount === 0} onPress={confirmPay} />}
+        footer={<Button label="Confirmar pagamento" disabled={payAmount === 0} loading={payingSaving} onPress={confirmPay} />}
       >
         <MoneyInput size="field" label="Valor" value={payAmount} onChange={setPayAmount} />
         <View style={styles.between}>

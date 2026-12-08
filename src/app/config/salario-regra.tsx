@@ -7,7 +7,7 @@ import { Card } from '@/components/Surface';
 import { ChipGroup } from '@/components/Chip';
 import { Stepper } from '@/components/Fields';
 import { useToast } from '@/components/Toast';
-import { useStore, currentCycle } from '@/data/store';
+import { errorMessage, useStore, currentCycle, todayISO } from '@/data/store';
 import { nextPaydayAfter, type PaydayRule } from '@/domain/cycles';
 import { formatWeekdayFull } from '@/lib/format';
 
@@ -17,7 +17,8 @@ export default function SalarioRegra() {
   const [type, setType] = useState<PaydayRule['type']>(state.paydayRule.type);
   const [number, setNumber] = useState(state.paydayRule.number);
   const rule: PaydayRule = { type, number };
-  const next = nextPaydayAfter(currentCycle(state).start, rule);
+  const next = nextPaydayAfter(state.cycles.length ? currentCycle(state).start : todayISO(), rule);
+  const [saving, setSaving] = useState(false);
 
   return (
     <Screen
@@ -27,10 +28,17 @@ export default function SalarioRegra() {
       footer={
         <Button
           label="Salvar"
-          onPress={() => {
-            actions.setPaydayRule(rule);
-            toast('Salvo');
-            router.back();
+          loading={saving}
+          onPress={async () => {
+            setSaving(true);
+            try {
+              await actions.setPaydayRule(rule);
+              toast('Salvo');
+              router.back();
+            } catch (e) {
+              setSaving(false);
+              toast(errorMessage(e));
+            }
           }}
         />
       }

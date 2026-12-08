@@ -7,7 +7,7 @@ import { Button } from '@/components/Button';
 import { Card, Divider } from '@/components/Surface';
 import { Stepper } from '@/components/Fields';
 import { useToast } from '@/components/Toast';
-import { useStore, currentCycle } from '@/data/store';
+import { errorMessage, useStore, currentCycle } from '@/data/store';
 import { formatAmount } from '@/lib/format';
 import type { Targets } from '@/data/types';
 import { spacing } from '@/theme';
@@ -22,7 +22,8 @@ export default function Metas() {
   const { state, actions } = useStore();
   const toast = useToast();
   const [targets, setTargets] = useState<Targets>(state.targets);
-  const income = currentCycle(state).incomeCents;
+  const income = state.cycles.length ? currentCycle(state).incomeCents : 0;
+  const [saving, setSaving] = useState(false);
   const total = targets.essential + targets.nonEssential + targets.savings;
   const valid = total === 100;
 
@@ -35,10 +36,17 @@ export default function Metas() {
         <Button
           label="Salvar"
           disabled={!valid}
-          onPress={() => {
-            actions.setTargets(targets);
-            toast('Salvo');
-            router.back();
+          loading={saving}
+          onPress={async () => {
+            setSaving(true);
+            try {
+              await actions.setTargets(targets);
+              toast('Salvo');
+              router.back();
+            } catch (e) {
+              setSaving(false);
+              toast(errorMessage(e));
+            }
           }}
         />
       }

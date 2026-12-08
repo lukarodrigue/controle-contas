@@ -1,7 +1,7 @@
 import { Alert, StyleSheet, View } from 'react-native';
 import { formatAmount, formatCycleRange, formatFullDate } from '@/lib/format';
 import { predictedCycleEnd, nextPaydayAfter } from '@/domain/cycles';
-import { useStore } from '@/data/store';
+import { errorMessage, useStore } from '@/data/store';
 import { useLookups } from '@/data/selectors';
 import type { Cycle, Transaction } from '@/data/types';
 import { spacing } from '@/theme';
@@ -63,10 +63,14 @@ export function TransactionDetails({ tx, onClose }: { tx: Transaction | null; on
           variant="danger-text"
           label="Excluir gasto"
           onPress={() =>
-            confirmDelete(tx, () => {
-              actions.deleteTransaction(tx.id);
-              onClose();
-              toast('Gasto excluído');
+            confirmDelete(tx, async () => {
+              try {
+                await actions.deleteTransaction(tx.id);
+                onClose();
+                toast('Gasto excluído');
+              } catch (e) {
+                toast(errorMessage(e, 'Não deu para excluir. Tente de novo.'));
+              }
             })
           }
         />
